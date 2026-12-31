@@ -1,0 +1,10 @@
+.env
+credentials/
+/client_secret.json
+/token.json
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+/resenhas/.obsidian/
