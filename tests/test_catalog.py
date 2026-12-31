@@ -1,39 +1,6 @@
-import asyncio
 from uuid import UUID, uuid4
 
-import asyncpg
-import pytest
-from fastapi.testclient import TestClient
-
-from app.config import Settings
-from app.main import create_app
 from app.services.reviews_git import parse_review
-
-
-@pytest.fixture
-def catalog(test_db_url, test_dsn, tmp_path):
-    settings = Settings(_env_file=None, database_url=test_db_url, reviews_repo_path=tmp_path)
-    ids = []
-
-    async def clean_up():
-        connection = await asyncpg.connect(test_dsn)
-        try:
-            await connection.execute("DELETE FROM items WHERE id = ANY($1::uuid[])", ids)
-        finally:
-            await connection.close()
-
-    try:
-        with TestClient(create_app(settings)) as client:
-            def create(**values):
-                response = client.post("/items", json={"title": "Item de teste", "category": "tecnico", **values})
-                assert response.status_code == 201, response.text
-                item = response.json()
-                ids.append(UUID(item["id"]))
-                return item
-
-            yield client, create, tmp_path
-    finally:
-        asyncio.run(clean_up())
 
 
 def test_create_manual_item_and_validate_fields(catalog):

@@ -1,0 +1,38 @@
+{% if error %}
+  <p class="notice error" role="alert">{{ error }}</p>
+{% elif results %}
+  <p class="result-count" role="status">{{ results.total }} {{ "item encontrado" if results.total == 1 else "itens encontrados" }}</p>
+  {% if results.items %}
+    <ul class="item-list">
+      {% for item in results.items %}
+        <li class="panel item-card">
+          <span class="category">{{ categories[item.category] }}</span>
+          <h2><a href="{{ item_url(item.id) }}">{{ item.title }}</a></h2>
+          {% if item.author %}<p class="muted">{{ item.author }}</p>{% endif %}
+          <div class="badges">
+            <span class="badge">{{ statuses[item.status] }}</span>
+            {% if item.rating is not none %}<span class="badge">Nota {{ item.rating }}/10</span>{% endif %}
+            {% if item.review_md_path %}<span class="badge">Resenha</span>{% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% elif results.total %}
+    <p class="notice">Não há itens nesta página. <a href="{{ page_url(1) }}" hx-get="{{ page_url(1) }}">Ir para a primeira página</a>.</p>
+  {% else %}
+    <p class="notice">Nenhum item corresponde à consulta. Tente outros termos ou filtros.</p>
+  {% endif %}
+  {% if pages > 1 and filters.page <= pages %}
+    <nav class="pagination" aria-label="Paginação">
+      {% if filters.page > 1 %}
+        <a class="secondary" rel="prev" href="{{ page_url(filters.page - 1) }}"
+           hx-get="{{ page_url(filters.page - 1) }}">Anterior</a>
+      {% endif %}
+      <span>Página {{ filters.page }} de {{ pages }}</span>
+      {% if filters.page < pages %}
+        <a class="secondary" rel="next" href="{{ page_url(filters.page + 1) }}"
+           hx-get="{{ page_url(filters.page + 1) }}">Próxima</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% endif %}

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.catalog import Category, Status
 from app.schemas.quote import QuoteRead
-from app.schemas.reading import PositivePage, ReadingUpdate, Title
+from app.schemas.reading import PositivePage, Rating, ReadingUpdate, Tag, Title
 
 Author = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500, pattern=r"^[^\x00]*$")]
 ItemFormat = Literal["pdf", "epub", "mobi", "md", "txt", "web"]
@@ -87,3 +87,13 @@ class ItemPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class ItemFilters(BaseModel):
+    category: Category | None = None
+    status: Status | None = None
+    tag: Tag | None = None
+    min_rating: Rating | None = None
+    q: str | None = Field(default=None, max_length=300, pattern=r"^[^\x00]*$")
+    page: int = Field(default=1, ge=1, le=2_147_483_647)
+    page_size: int = Field(default=20, ge=1, le=100)

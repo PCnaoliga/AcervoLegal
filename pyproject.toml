@@ -15,6 +15,9 @@ dependencies = [
     "google-auth-httplib2>=0.2,<1",
     "google-auth-oauthlib>=1.6,<2",
     "httplib2>=0.22,<1",
+    "jinja2>=3.1.6,<4",
+    "markdown>=3.8,<4",
+    "nh3>=0.3,<1",
     "pydantic-settings>=2.8,<3",
     "python-multipart>=0.0.26,<1",
     "pyyaml>=6.0.2,<7",
@@ -27,6 +30,9 @@ dev = ["httpx>=0.28,<1", "pytest>=8,<10"]
 
 [tool.setuptools.packages.find]
 include = ["app*", "scripts*"]
+
+[tool.setuptools.package-data]
+"app.web" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

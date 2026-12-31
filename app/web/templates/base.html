@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyRestoreAsHxRequest":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422|503","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <title>{% block title %}AcervoLegal{% endblock %}</title>
+  <link rel="stylesheet" href="{{ request.url_for('ui_static', path='style.css').path }}">
+  <script src="{{ request.url_for('ui_static', path='htmx.min.js').path }}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body hx-history="false">
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="{{ request.url_for('web_catalog').path }}">AcervoLegal</a>
+      <span class="site-label">Biblioteca local</span>
+    </div>
+  </header>
+  <main class="layout">
+    {% block main %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title if item else "Detalhe do item" }} · AcervoLegal{% endblock %}
+{% block scripts %}
+  {% if item %}<script src="{{ request.url_for('ui_static', path='reading.js').path }}" defer></script>{% endif %}
+{% endblock %}
+{% block main %}
+  <a class="back-link" href="{{ back_url }}">← Voltar ao catálogo</a>
+  {% if error %}
+    <p class="notice error" role="alert">{{ error }}</p>
+  {% else %}
+    <header class="page-header detail-header">
+      <span class="category">{{ categories[item.category] }}</span>
+      <h1>{{ item.title }}</h1>
+      {% if item.author %}<p>{{ item.author }}</p>{% endif %}
+      <div class="actions">
+        {% if download_url %}
+          <a class="button" href="{{ download_url }}">Baixar arquivo</a>
+        {% else %}
+          <span class="muted">Sem arquivo vinculado no Drive.</span>
+        {% endif %}
+      </div>
+    </header>
+
+    <section class="panel detail-panel" aria-labelledby="reading-title">
+      <h2 id="reading-title">Leitura</h2>
+      <dl class="metadata">
+        <div><dt>Status</dt><dd data-reading-status>{{ statuses[item.status] }}</dd></div>
+        <div><dt>Página atual</dt><dd><span data-reading-page>{{ item.progress_page }}</span>{% if item.total_pages %} de {{ item.total_pages }}{% endif %}</dd></div>
+        <div><dt>Nota</dt><dd data-reading-rating>{{ item.rating if item.rating is not none else "Sem nota" }}</dd></div>
+        {% if item.format %}<div><dt>Formato</dt><dd>{{ item.format|upper }}</dd></div>{% endif %}
+      </dl>
+      <label class="reading-progress">
+        <span>Progresso: <span data-reading-percent>{{ item.progress_percent }}%</span></span>
+        <progress max="100" value="{{ item.progress_percent }}"></progress>
+      </label>
+      {% if item.tags %}
+        <ul class="badges tag-list" aria-label="Tags">
+          {% for tag in item.tags %}<li class="badge">{{ tag }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      <form id="reading-form" method="post" action="{{ request.url_for('patch_item', item_id=item.id).path }}">
+        <fieldset class="reading-fields" disabled>
+          <legend>Atualizar leitura</legend>
+          <label>Status
+            <select name="status">
+              {% for value, label in statuses.items() %}
+                <option value="{{ value }}"{% if item.status == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Página atual
+            <input type="number" name="progress_page" min="0" max="{{ item.total_pages or 2147483647 }}"
+                   step="1" value="{{ item.progress_page }}" required>
+          </label>
+          <label>Percentual manual
+            <input type="number" name="progress_percent" min="0" max="100" step="0.01"
+                   aria-describedby="percent-help" placeholder="Opcional">
+          </label>
+          <label>Nota
+            <input type="number" name="rating" min="0" max="10" step="0.1"
+                   value="{{ item.rating if item.rating is not none else '' }}" placeholder="Sem nota">
+          </label>
+          <p id="percent-help" class="muted field-help">
+            Se o total de páginas for conhecido, deixe o percentual em branco para recalculá-lo ao mudar de página.
+          </p>
+          <div class="actions"><button type="submit">Salvar leitura</button></div>
+        </fieldset>
+        <p id="reading-feedback" role="status" aria-live="polite"></p>
+        <noscript><p class="muted">Ative o JavaScript para salvar alterações de leitura pela interface.</p></noscript>
+      </form>
+    </section>
+
+    <section class="panel detail-panel" aria-labelledby="review-title">
+      <h2 id="review-title">Resenha</h2>
+      {% if review_html %}
+        <div class="markdown">{{ review_html }}</div>
+      {% else %}
+        <p class="muted">Não há resenha indexada para este item.</p>
+      {% endif %}
+    </section>
+    <section class="panel detail-panel" aria-labelledby="quotes-title">
+      <h2 id="quotes-title">Citações</h2>
+      {% if item.quotes %}
+        {% for quote in item.quotes %}
+          <figure class="quote">
+            <blockquote>{{ quote.content }}</blockquote>
+            {% if quote.page or quote.note %}
+              <figcaption>{% if quote.page %}Página {{ quote.page }}{% endif %}{% if quote.page and quote.note %} · {% endif %}{{ quote.note or '' }}</figcaption>
+            {% endif %}
+          </figure>
+        {% endfor %}
+      {% else %}
+        <p class="muted">Ainda não há citações no catálogo.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

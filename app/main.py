@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api import health, items, reviews, sync
@@ -10,6 +11,7 @@ from app.config import Settings, get_settings
 from app.services.reviews_git import ReviewsGit
 from app.services.storage.base import StorageError
 from app.services.storage.gdrive import GoogleDriveDriver
+from app.web import router as web
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -42,6 +44,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(items.router)
     app.include_router(reviews.router)
     app.include_router(sync.router)
+    app.include_router(web.router)
+    app.mount("/ui/static", StaticFiles(directory=web.WEB_ROOT / "static"), name="ui_static")
     return app
 
 

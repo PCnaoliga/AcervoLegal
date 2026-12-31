@@ -20,6 +20,10 @@ docker compose up -d --wait postgres
 O PostgreSQL do projeto usa `127.0.0.1:5433`. Se usar outro banco, ajuste
 `DATABASE_URL` no `.env`.
 
+No NixOS, se o `greenlet` não encontrar `libstdc++.so.6`, entre com
+`nix-shell` na raiz do projeto antes de rodar Python, Alembic ou pytest. O
+`shell.nix` adiciona a biblioteca ao ambiente do projeto sem alterar o sistema.
+
 ## Autorizar o Google Drive
 
 1. No Google Cloud, ative a Google Drive API e configure a tela de consentimento
@@ -47,8 +51,34 @@ não devem ser versionados.
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+No NixOS, também é possível iniciar direto no ambiente Nix:
+
+```bash
+nix-shell --run '.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000'
+```
+
 Abra [Swagger (`/docs`)](http://127.0.0.1:8000/docs). A API não tem autenticação
 própria ainda; mantenha-a acessível apenas localmente.
+
+## Interface web local (v2.1)
+
+No mesmo servidor, abra [o catálogo (`/ui`)](http://127.0.0.1:8000/ui).
+A interface usa Jinja2 e HTMX servido localmente (2.0.11, licença 0BSD). Não
+precisa de Node, CDN nem etapa de build.
+
+- Busque em título, autor, tags ou resenha e combine a busca com categoria,
+  status, tag e nota mínima. Busca, filtros e página ficam na URL.
+- Abra um item para ver a resenha com HTML sanitizado, as citações e o
+  progresso. O link de download só aparece para itens com arquivo no Drive.
+- Salve status, página, percentual ou nota no detalhe. O formulário usa o
+  mesmo `PATCH /items/{id}` da API; deixe o percentual manual em branco para
+  permitir o cálculo automático pela página, quando houver total conhecido.
+
+Upload, sincronização e edição de Markdown não fazem parte desta interface.
+Não exponha a interface ou a API fora de `127.0.0.1`: ambas são locais e
+não têm autenticação própria.
+
+## Endpoints da API
 
 | Endpoint | Uso |
 | --- | --- |
