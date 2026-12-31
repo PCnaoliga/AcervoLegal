@@ -1,14 +1,9 @@
 import asyncio
-import os
-import subprocess
-import sys
 from hashlib import sha256
 from uuid import uuid4
 
 import asyncpg
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import make_url
 
 from app.api.dependencies import get_drive
 from app.catalog import CATEGORY_FOLDERS, Category
@@ -23,22 +18,8 @@ def test_swagger_exposes_all_three_routes():
         assert client.get("/docs").status_code == 200
         assert set(client.get("/openapi.json").json()["paths"]) == {
             "/items/upload", "/items/{item_id}/file", "/sync/drive",
+            "/items/{item_id}/init-review", "/items/{item_id}/review", "/sync/reviews",
         }
-
-
-@pytest.fixture
-def test_db_url():
-    url = os.environ.get("ACERVO_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Configure ACERVO_TEST_DATABASE_URL para testar com PostgreSQL.")
-    if not (make_url(url).database or "").endswith("_test"):
-        pytest.fail("Use um banco dedicado com nome terminado em _test.")
-    subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        env={**os.environ, "DATABASE_URL": url},
-        check=True,
-    )
-    return url
 
 
 class FakeDrive:
@@ -82,16 +63,15 @@ class FakeDrive:
         del self.data[storage_ref]
 
 
-def test_catalog_upload_download_and_recursive_sync(test_db_url):
+def test_catalog_upload_download_and_recursive_sync(test_db_url, test_dsn):
     drive = FakeDrive()
     app = create_app(Settings(_env_file=None, database_url=test_db_url))
     app.dependency_overrides[get_drive] = lambda: drive
-    dsn = make_url(test_db_url).set(drivername="postgresql").render_as_string(hide_password=False)
     content = f"PDF de teste {drive.scope}".encode()
     nested_content = f"Artigo de teste {drive.scope}".encode()
 
     async def verify_catalog():
-        connection = await asyncpg.connect(dsn)
+        connection = await asyncpg.connect(test_dsn)
         try:
             item = await connection.fetchrow(
                 """
@@ -114,7 +94,7 @@ def test_catalog_upload_download_and_recursive_sync(test_db_url):
             await connection.close()
 
     async def clean_up():
-        connection = await asyncpg.connect(dsn)
+        connection = await asyncpg.connect(test_dsn)
         try:
             await connection.execute("DELETE FROM items WHERE storage_ref LIKE $1", f"{drive.scope}-%")
         finally:

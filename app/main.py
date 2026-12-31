@@ -5,8 +5,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api import items, sync
+from app.api import items, reviews, sync
 from app.config import Settings, get_settings
+from app.services.reviews_git import ReviewsGit
 from app.services.storage.base import StorageError
 from app.services.storage.gdrive import GoogleDriveDriver
 
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_async_engine(settings.database_url, pool_pre_ping=True)
         app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
         app.state.drive = GoogleDriveDriver(settings)
+        app.state.reviews = ReviewsGit(settings.reviews_repo_path, settings.reviews_auto_commit)
         try:
             yield
         finally:
@@ -37,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(status_code=502, content={"detail": str(error)})
 
     app.include_router(items.router)
+    app.include_router(reviews.router)
     app.include_router(sync.router)
     return app
 
