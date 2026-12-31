@@ -1,0 +1,44 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.api import items, sync
+from app.config import Settings, get_settings
+from app.services.storage.base import StorageError
+from app.services.storage.gdrive import GoogleDriveDriver
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+        app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        app.state.drive = GoogleDriveDriver(settings)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
+    app = FastAPI(title="AcervoLegal", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+    @app.exception_handler(StorageError)
+    async def storage_error(_: Request, error: StorageError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(error)})
+
+    app.include_router(items.router)
+    app.include_router(sync.router)
+    return app
+
+
+app = create_app()
