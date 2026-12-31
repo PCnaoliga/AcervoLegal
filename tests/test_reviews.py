@@ -95,7 +95,7 @@ Texto externo com astrolábio.
     assert response.json() == {"checked": 1, "updated": 1, "skipped": 0, "errors": []}
     row = asyncio.run(query("""
         SELECT status, progress_page, progress_percent, rating, tags, review_md_path, review_cache,
-               search_vector @@ plainto_tsquery('simple', 'astrolábio') AS indexed
+               search_vector @@ plainto_tsquery('portuguese', 'astrolábio') AS indexed
         FROM items WHERE id = $1
         """, item_id, fetch=True))
     assert dict(row) == {

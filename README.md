@@ -52,6 +52,11 @@ própria ainda; mantenha-a acessível apenas localmente.
 
 | Endpoint | Uso |
 | --- | --- |
+| `POST /items` | Cadastra um item sem arquivo no Drive. `title` e `category` são obrigatórios; `format`, `author`, `total_pages` e os metadados de leitura são opcionais. |
+| `GET /items` | Lista com `page` (padrão 1) e `page_size` (padrão 20, máximo 100). Combina os filtros `category`, `status`, `tag` e `min_rating` com a busca `q`. |
+| `GET /items/{item_id}` | Retorna os metadados completos, as citações e o caminho e corpo indexado da resenha. |
+| `PATCH /items/{item_id}` | Atualiza título, autor, status, progresso, nota e tags. Se houver uma resenha, reflete os campos alterados no YAML sem substituir o corpo. |
+| `POST /items/{item_id}/quotes` | Registra uma citação no catálogo. `content` é obrigatório; `page` e `note` são opcionais. |
 | `POST /items/upload` | Envia `file`, `title`, `category` e, opcionalmente, `author` e `tags` via `multipart/form-data`. Repita `tags` para enviar vários valores. Retorna `409` para conteúdo já catalogado. |
 | `GET /items/{item_id}/file` | Baixa o arquivo do item pelo UUID devolvido pelo upload, em streaming. |
 | `POST /items/{item_id}/init-review` | Cria a resenha na pasta da categoria, se ainda não existir. Retorna o caminho relativo e o Markdown completo. |
@@ -64,6 +69,16 @@ As categorias `artigo` e `referencia` mapeiam para as pastas `artigos/` e
 nativos do Google e atalhos não são importados. Se o Drive receber um upload
 mas o banco falhar em seguida, uma sincronização posterior pode catalogar o
 arquivo.
+
+A busca usa stemming em português e ordena por relevância. Título, autor,
+tags e corpo da resenha entram no índice; o resultado da listagem não
+inclui o corpo completo. Exemplo:
+`GET /items?q=engenharia&category=tecnico&status=lendo&min_rating=8&page=1`.
+Ao enviar `progress_page` com um total de páginas conhecido, o percentual é
+recalculado se `progress_percent` não for enviado. A escala de `rating` é
+de 0 a 10; use `null` para limpar a nota. Citações criadas pela API são
+consultadas pelo catálogo; a sincronização não tenta extrair citações de
+seções livres do Markdown.
 
 ## Resenhas locais
 

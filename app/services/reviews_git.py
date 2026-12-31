@@ -195,6 +195,20 @@ class ReviewsGit:
         self._write(path, document)
         return SavedReview(path, document, True)
 
+    def sync_item_frontmatter(self, item: Item, fields: set[str]) -> SavedReview:
+        path = item.review_md_path
+        if path is None:
+            raise ReviewError("Item sem resenha vinculada.")
+        current = self._read_linked(path, item.id)
+        values = _item_metadata(item)
+        # Não sobrescreve outros campos que tenham sido editados localmente.
+        metadata = {**current.metadata, **{key: values[key] for key in fields | {"updated_at"}}}
+        document = _render(metadata, current.body)
+        if document.text == current.text:
+            return SavedReview(path, current, False)
+        self._write(path, document)
+        return SavedReview(path, document, True)
+
     def commit(self, review: SavedReview) -> str | None:
         if not self.auto_commit or not review.changed:
             return None

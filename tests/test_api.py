@@ -19,6 +19,7 @@ def test_swagger_exposes_all_three_routes():
         assert set(client.get("/openapi.json").json()["paths"]) == {
             "/items/upload", "/items/{item_id}/file", "/sync/drive",
             "/items/{item_id}/init-review", "/items/{item_id}/review", "/sync/reviews",
+            "/items", "/items/{item_id}", "/items/{item_id}/quotes",
         }
 
 
@@ -76,7 +77,7 @@ def test_catalog_upload_download_and_recursive_sync(test_db_url, test_dsn):
             item = await connection.fetchrow(
                 """
                 SELECT title, category, format, drive_path, file_size_bytes, sha256,
-                       search_vector @@ plainto_tsquery('simple', 'Artigo') AS searchable
+                       search_vector @@ plainto_tsquery('portuguese', 'Artigo') AS searchable
                 FROM items WHERE storage_ref = $1
                 """,
                 drive.ref("article"),
