@@ -2,6 +2,7 @@ import os
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -28,6 +29,7 @@ FOLDER_MIME = "application/vnd.google-apps.folder"
 FILE_FIELDS = "id,name,mimeType,size,trashed"
 CHUNK_SIZE = 4 * 1024 * 1024
 RETRIES = 3
+HEALTH_TIMEOUT = 5
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,8 @@ def save_token(path: Path, credentials: Credentials) -> None:
             temp_path.unlink(missing_ok=True)
 
 
-def drive_client(credentials: Credentials) -> Resource:
-    http = AuthorizedHttp(credentials, http=httplib2.Http(timeout=30))
+def drive_client(credentials: Credentials, *, timeout: int = 30) -> Resource:
+    http = AuthorizedHttp(credentials, http=httplib2.Http(timeout=timeout))
     try:
         return build("drive", "v3", http=http, cache_discovery=False)
     except BaseException:
@@ -76,7 +78,7 @@ def _escape_query(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def _list(service: Resource, query: str) -> list[dict]:
+def _list(service: Resource, query: str, *, retries: int = RETRIES) -> list[dict]:
     results = []
     page_token = None
     while True:
@@ -88,7 +90,7 @@ def _list(service: Resource, query: str) -> list[dict]:
             spaces="drive",
             includeItemsFromAllDrives=True,
             supportsAllDrives=True,
-        ).execute(num_retries=RETRIES)
+        ).execute(num_retries=retries)
         results.extend(page.get("files", []))
         page_token = page.get("nextPageToken")
         if not page_token:
@@ -99,11 +101,11 @@ def _children_query(folder_id: str) -> str:
     return f"'{_escape_query(folder_id)}' in parents"
 
 
-def root_folder(service: Resource, settings: Settings) -> dict:
+def root_folder(service: Resource, settings: Settings, *, retries: int = RETRIES) -> dict:
     if settings.gdrive_root_folder_id:
         folder = service.files().get(
             fileId=settings.gdrive_root_folder_id, fields=FILE_FIELDS, supportsAllDrives=True,
-        ).execute(num_retries=RETRIES)
+        ).execute(num_retries=retries)
         if folder["mimeType"] != FOLDER_MIME or folder.get("trashed"):
             raise StorageError("GDRIVE_ROOT_FOLDER_ID não aponta para uma pasta ativa.")
         return folder
@@ -111,6 +113,7 @@ def root_folder(service: Resource, settings: Settings) -> dict:
         service,
         f"{_children_query('root')} and mimeType = '{FOLDER_MIME}' "
         f"and name = '{_escape_query(settings.gdrive_root_folder_name)}'",
+        retries=retries,
     )
     if len(matches) != 1:
         raise StorageError("Não foi possível identificar uma única pasta raiz. Defina GDRIVE_ROOT_FOLDER_ID.")
@@ -138,21 +141,31 @@ class GoogleDriveDriver(StorageDriver):
         self._folders: dict[Category, CategoryFolder] | None = None
 
     @contextmanager
-    def _client(self) -> Iterator[Resource]:
+    def _client(self, *, timeout: int = 30) -> Iterator[Resource]:
         with drive_errors():
             with self._token_lock:
                 path = self._settings.gdrive_token_path
                 if not path.is_file():
                     raise StorageError("Token OAuth do Google Drive ausente. Execute scripts/auth_gdrive.py.")
-                credentials = Credentials.from_authorized_user_file(path, DRIVE_SCOPES)
+                try:
+                    credentials = Credentials.from_authorized_user_file(path, DRIVE_SCOPES)
+                except (AttributeError, TypeError, ValueError) as error:
+                    raise StorageError("Token OAuth do Google Drive malformado. Autorize o aplicativo novamente.") from error
                 if not credentials.valid and credentials.refresh_token:
                     with Session() as session:
-                        credentials.refresh(Request(session=session))
+                        credentials.refresh(partial(Request(session=session), timeout=timeout))
                     save_token(path, credentials)
                 if not credentials.valid:
                     raise StorageError("Token OAuth do Google Drive inválido. Autorize o aplicativo novamente.")
-            with drive_client(credentials) as service:
+            with drive_client(credentials, timeout=timeout) as service:
                 yield service
+
+    async def check_access(self) -> None:
+        def probe() -> None:
+            with self._client(timeout=HEALTH_TIMEOUT) as service:
+                root_folder(service, self._settings, retries=0)
+
+        await to_thread.run_sync(probe)
 
     def _category_folders(self) -> dict[Category, CategoryFolder]:
         with self._folders_lock:

@@ -13,10 +13,11 @@ from app.services.storage.base import StorageNotFound
 from app.services.storage.gdrive import FOLDER_MIME, CategoryFolder
 
 
-def test_swagger_exposes_all_three_routes():
+def test_swagger_exposes_all_routes():
     with TestClient(create_app()) as client:
         assert client.get("/docs").status_code == 200
         assert set(client.get("/openapi.json").json()["paths"]) == {
+            "/health",
             "/items/upload", "/items/{item_id}/file", "/sync/drive",
             "/items/{item_id}/init-review", "/items/{item_id}/review", "/sync/reviews",
             "/items", "/items/{item_id}", "/items/{item_id}/quotes",

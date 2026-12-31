@@ -52,6 +52,7 @@ própria ainda; mantenha-a acessível apenas localmente.
 
 | Endpoint | Uso |
 | --- | --- |
+| `GET /health` | Verifica o PostgreSQL (`SELECT 1`), a pasta de resenhas e o acesso OAuth à raiz do Google Drive. Retorna `200` se todos estiverem disponíveis e `503` se algum falhar, sem expor credenciais. |
 | `POST /items` | Cadastra um item sem arquivo no Drive. `title` e `category` são obrigatórios; `format`, `author`, `total_pages` e os metadados de leitura são opcionais. |
 | `GET /items` | Lista com `page` (padrão 1) e `page_size` (padrão 20, máximo 100). Combina os filtros `category`, `status`, `tag` e `min_rating` com a busca `q`. |
 | `GET /items/{item_id}` | Retorna os metadados completos, as citações e o caminho e corpo indexado da resenha. |
@@ -76,9 +77,9 @@ inclui o corpo completo. Exemplo:
 `GET /items?q=engenharia&category=tecnico&status=lendo&min_rating=8&page=1`.
 Ao enviar `progress_page` com um total de páginas conhecido, o percentual é
 recalculado se `progress_percent` não for enviado. A escala de `rating` é
-de 0 a 10; use `null` para limpar a nota. Citações criadas pela API são
-consultadas pelo catálogo; a sincronização não tenta extrair citações de
-seções livres do Markdown.
+de 0 a 10; use `null` para limpar a nota. Na v1, citações criadas pela API
+ficam no PostgreSQL. A API não as replica no Markdown nem tenta importar
+citações de seções livres da resenha.
 
 ## Resenhas locais
 

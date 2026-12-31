@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api import items, reviews, sync
+from app.api import health, items, reviews, sync
 from app.config import Settings, get_settings
 from app.services.reviews_git import ReviewsGit
 from app.services.storage.base import StorageError
@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def storage_error(_: Request, error: StorageError) -> JSONResponse:
         return JSONResponse(status_code=502, content={"detail": str(error)})
 
+    app.include_router(health.router)
     app.include_router(items.router)
     app.include_router(reviews.router)
     app.include_router(sync.router)
