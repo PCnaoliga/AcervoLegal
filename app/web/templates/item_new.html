@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Novo item · AcervoLegal{% endblock %}
+{% block scripts %}
+  <script src="{{ request.url_for('ui_static', path='create.js').path }}" defer></script>
+{% endblock %}
+{% macro common_fields(prefix) %}
+  <label>Título
+    <input name="title" type="text" required maxlength="500">
+  </label>
+  <label>Categoria
+    <select name="category" required>
+      <option value="">Selecione uma categoria</option>
+      {% for value, label in categories.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Autor <span class="field-optional">opcional</span>
+    <input name="author" type="text" maxlength="500">
+  </label>
+  <label>Tags <span class="field-optional">opcional</span>
+    <input name="tags" type="text" aria-describedby="{{ prefix }}-tags-help" placeholder="literatura, estudo">
+  </label>
+  <p class="muted field-help" id="{{ prefix }}-tags-help">Separe as tags por vírgulas.</p>
+{% endmacro %}
+{% block main %}
+  <a class="back-link" href="{{ request.url_for('web_catalog').path }}">← Voltar ao catálogo</a>
+  <header class="page-header">
+    <h1>Novo item</h1>
+    <p>Cadastre uma referência sem arquivo ou envie um arquivo para criar um item no Drive.</p>
+  </header>
+  <noscript><p class="notice">Ative o JavaScript para enviar os formulários desta página.</p></noscript>
+  <div class="entry-grid" data-detail-url="{{ request.url_for('web_item', item_id='ITEM_ID').path }}">
+    <section class="panel entry-panel" aria-labelledby="manual-title">
+      <h2 id="manual-title">Cadastro manual</h2>
+      <p class="muted">Adiciona um item ao catálogo sem enviar um arquivo.</p>
+      <form id="manual-item-form" class="entry-form" data-entry-kind="manual" method="post"
+            action="{{ request.url_for('create_item').path }}">
+        <fieldset disabled aria-labelledby="manual-title">
+          {{ common_fields('manual') }}
+          <label>Formato <span class="field-optional">opcional</span>
+            <select name="format">
+              <option value="">Não informado</option>
+              {% for value in item_formats %}<option value="{{ value }}">{{ value|upper }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Total de páginas <span class="field-optional">opcional</span>
+            <input type="number" name="total_pages" min="1" max="2147483647" step="1">
+          </label>
+          <div class="actions"><button type="submit">Cadastrar item</button></div>
+        </fieldset>
+        <p class="form-feedback" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="panel entry-panel" aria-labelledby="upload-title">
+      <h2 id="upload-title">Upload de arquivo</h2>
+      <p class="muted">Envia o arquivo ao Google Drive e cadastra um novo item.</p>
+      <form id="upload-item-form" class="entry-form" data-entry-kind="upload" method="post"
+            enctype="multipart/form-data" action="{{ request.url_for('upload_item').path }}">
+        <fieldset disabled aria-labelledby="upload-title">
+          <label>Arquivo
+            <input type="file" name="file" required accept="{{ upload_extensions|join(',') }}" aria-describedby="upload-file-help">
+          </label>
+          <p class="muted field-help" id="upload-file-help">Formatos aceitos: {{ upload_extensions|join(', ') }}.</p>
+          {{ common_fields('upload') }}
+          <div class="actions"><button type="submit">Enviar arquivo</button></div>
+        </fieldset>
+        <p class="form-feedback" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </div>
+{% endblock %}

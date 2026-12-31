@@ -60,7 +60,7 @@ nix-shell --run '.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --por
 Abra [Swagger (`/docs`)](http://127.0.0.1:8000/docs). A API não tem autenticação
 própria ainda; mantenha-a acessível apenas localmente.
 
-## Interface web local (v2.1)
+## Interface web local (v2.2)
 
 No mesmo servidor, abra [o catálogo (`/ui`)](http://127.0.0.1:8000/ui).
 A interface usa Jinja2 e HTMX servido localmente (2.0.11, licença 0BSD). Não
@@ -73,8 +73,13 @@ precisa de Node, CDN nem etapa de build.
 - Salve status, página, percentual ou nota no detalhe. O formulário usa o
   mesmo `PATCH /items/{id}` da API; deixe o percentual manual em branco para
   permitir o cálculo automático pela página, quando houver total conhecido.
+- Abra [Novo item (`/ui/items/new`)](http://127.0.0.1:8000/ui/items/new) para
+  cadastrar um item sem arquivo ou usar o formulário separado de upload para
+  o Drive. Após salvar, a interface abre o detalhe do item. Uma duplicata no
+  upload não cria outro item e mantém os campos preenchidos.
 
-Upload, sincronização e edição de Markdown não fazem parte desta interface.
+Anexar arquivos a itens existentes, iniciar ou editar resenhas e acionar a
+sincronização não fazem parte desta interface.
 Não exponha a interface ou a API fora de `127.0.0.1`: ambas são locais e
 não têm autenticação própria.
 

@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import get_args
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -10,9 +11,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import Database
-from app.catalog import Category, Status
+from app.catalog import FORMATS, Category, Status
 from app.models import Item
-from app.schemas.item import ItemFilters
+from app.schemas.item import ItemFilters, ItemFormat
 from app.services.catalog_files import GDRIVE
 from app.services.catalog_query import query_catalog, read_item_detail
 from app.web.markdown import render_markdown
@@ -99,6 +100,14 @@ async def web_catalog(request: Request, session: Database) -> HTMLResponse:
         status_code,
         **({"HX-Push-Url": page_url(params.page) if not error else "false"} if fragment else {}),
     )
+
+
+@router.get("/items/new", response_class=HTMLResponse)
+async def web_new_item(request: Request) -> HTMLResponse:
+    return _render(request, "item_new.html", {
+        "item_formats": get_args(ItemFormat),
+        "upload_extensions": FORMATS.keys(),
+    })
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)

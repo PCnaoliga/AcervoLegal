@@ -6,6 +6,8 @@ from uuid import UUID, uuid4
 import asyncpg
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import get_drive
+from app.catalog import Category
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
@@ -162,3 +164,78 @@ def test_web_reading_form_uses_the_existing_patch_route(catalog):
     assert "25.0%" in page.text
     assert HTML(page.text).find("option", value="lendo", selected=None)
     assert HTML(page.text).find("input", name="rating", value="8.5")
+
+
+def test_web_new_item_has_two_forms_before_the_item_detail_route():
+    with TestClient(create_app(Settings(_env_file=None))) as client:
+        response = client.get("/ui/items/new")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
+        html = HTML(response.text)
+        assert html.find("form", id="manual-item-form", method="post", action="/items")
+        assert html.find("form", id="upload-item-form", method="post", action="/items/upload",
+                         enctype="multipart/form-data")
+        assert html.find("input", name="file", type="file", required=None)
+        assert len(html.find("input", name="total_pages", type="number")) == 1
+        for category in Category:
+            assert len(html.find("option", value=category.value)) == 2
+        assert html.find("a", href="/ui/items/new")
+        assert html.find("script", src="/ui/static/create.js")
+        assert client.get("/ui/static/create.js").status_code == 200
+        assert "/ui/items/new" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_web_manual_entry_appears_in_detail_and_search(catalog):
+    client, create, _ = catalog
+    assert client.post("/items", json={"category": "artigo"}).status_code == 422
+    assert client.post("/items", json={"title": "Título", "category": "invalida"}).status_code == 422
+
+    marker = f"manual{uuid4().hex}"
+    item = create(title=f"Referência {marker}", category="referencia", author="Autora",
+                  format="epub", total_pages=80, tags=["documentacao", "leitura"])
+    detail_url = f"/ui/items/{item['id']}"
+    detail = client.get(detail_url)
+    assert detail.status_code == 200
+    assert item["title"] in detail.text and "Autora" in detail.text
+    assert "Sem arquivo vinculado" in detail.text
+    assert len(HTML(client.get("/ui", params={"q": marker}).text).find("a", href=f"{detail_url}?q={marker}")) == 1
+    assert item["total_pages"] == 80 and item["tags"] == ["documentacao", "leitura"]
+
+
+def test_web_upload_entry_is_searchable_and_duplicate_is_not_resent(catalog, fake_drive, test_dsn):
+    client, _, _ = catalog
+    client.app.dependency_overrides[get_drive] = lambda: fake_drive
+    marker = f"upload{uuid4().hex}"
+    form = {"title": f"Arquivo {marker}", "category": "ficcao", "author": "Autor", "tags": ["ficcao", "leitura"]}
+    payload = f"Arquivo de teste {marker}".encode()
+    files = {"file": ("relato.txt", payload, "text/plain")}
+
+    async def clean_up():
+        connection = await asyncpg.connect(test_dsn)
+        try:
+            await connection.execute("DELETE FROM items WHERE storage_ref LIKE $1", f"{fake_drive.scope}-%")
+        finally:
+            await connection.close()
+
+    try:
+        invalid = client.post("/items/upload", data={**form, "category": "invalida"}, files=files)
+        assert invalid.status_code == 422
+        assert fake_drive.upload_count == 0
+
+        created = client.post("/items/upload", data=form, files=files)
+        assert created.status_code == 201
+        item = created.json()
+        assert item["tags"] == ["ficcao", "leitura"]
+        assert fake_drive.data[item["storage_ref"]] == payload
+        detail_url = f"/ui/items/{item['id']}"
+        detail = client.get(detail_url)
+        assert detail.status_code == 200
+        assert HTML(detail.text).find("a", href=f"/items/{item['id']}/file")
+        assert HTML(client.get("/ui", params={"q": marker}).text).find("a", href=f"{detail_url}?q={marker}")
+
+        duplicate = client.post("/items/upload", data=form, files=files)
+        assert duplicate.status_code == 409
+        assert fake_drive.upload_count == 1
+        assert client.get("/items", params={"q": marker}).json()["total"] == 1
+    finally:
+        asyncio.run(clean_up())

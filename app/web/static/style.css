@@ -35,7 +35,7 @@ button, input, select { font: inherit; }
 .site-header-inner, .layout { max-width: 70rem; margin: 0 auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 .site-header-inner { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-block: 0.85rem; }
 .brand { color: var(--text); font-size: 1.2rem; font-weight: 750; text-decoration: none; }
-.site-label, .muted { color: var(--muted); }
+.muted { color: var(--muted); }
 .layout { padding-block: 1.8rem 3rem; }
 .page-header { margin-bottom: 1.4rem; }
 .page-header h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.12; margin: 0; overflow-wrap: anywhere; }
@@ -85,6 +85,17 @@ progress { width: 100%; accent-color: var(--accent); }
 #reading-feedback { margin: 0.5rem 0 0; }
 #reading-feedback:empty { display: none; }
 #reading-feedback.error { color: var(--danger); }
+.entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1rem; }
+.entry-panel > h2 { margin-top: 0; }
+.entry-form fieldset {
+  display: grid; gap: 0.75rem; min-inline-size: 0; padding: 0; margin: 0; border: 0;
+}
+.entry-form label { display: block; }
+.entry-form input, .entry-form select { display: block; margin-top: 0.3rem; }
+.field-optional { color: var(--muted); font-size: 0.85rem; font-weight: normal; }
+.form-feedback { margin: 0.6rem 0 0; }
+.form-feedback:empty { display: none; }
+.form-feedback.error { color: var(--danger); }
 .markdown { overflow-wrap: anywhere; overflow-x: auto; }
 .markdown pre { background: var(--tint); padding: 0.75rem; overflow: auto; }
 .markdown blockquote, .quote { border-left: 3px solid var(--accent); margin: 0.75rem 0; padding-left: 0.8rem; }

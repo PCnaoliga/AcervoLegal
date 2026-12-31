@@ -6,11 +6,9 @@ import asyncpg
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_drive
-from app.catalog import CATEGORY_FOLDERS, Category
 from app.config import Settings
 from app.main import create_app
-from app.services.storage.base import StorageNotFound
-from app.services.storage.gdrive import FOLDER_MIME, CategoryFolder
+from app.services.storage.gdrive import FOLDER_MIME
 
 
 def test_swagger_exposes_all_routes():
@@ -24,49 +22,8 @@ def test_swagger_exposes_all_routes():
         }
 
 
-class FakeDrive:
-    def __init__(self):
-        self.scope = uuid4().hex
-        self.data = {}
-        self.children = {}
-        self.upload_count = 0
-        self.downloads = []
-
-    def ref(self, label):
-        return f"{self.scope}-{label}"
-
-    async def category_folders(self):
-        return {
-            category: CategoryFolder(self.ref(name), f"/AcervoLegal/{name}")
-            for category, name in CATEGORY_FOLDERS.items()
-        }
-
-    async def upload(self, file, filename, mime_type, category):
-        self.upload_count += 1
-        ref = self.ref(f"upload-{self.upload_count}")
-        self.data[ref] = file.read()
-        return {"storage_ref": ref, "drive_path": f"/AcervoLegal/{CATEGORY_FOLDERS[category]}/{filename}"}
-
-    async def get_metadata(self, storage_ref):
-        return {"id": storage_ref}
-
-    async def list_files(self, folder_id):
-        return self.children.get(folder_id, [])
-
-    async def download_stream(self, storage_ref):
-        self.downloads.append(storage_ref)
-        if storage_ref not in self.data:
-            raise StorageNotFound("Arquivo não encontrado.")
-        data = self.data[storage_ref]
-        for start in range(0, len(data), 3):
-            yield data[start:start + 3]
-
-    async def delete(self, storage_ref):
-        del self.data[storage_ref]
-
-
-def test_catalog_upload_download_and_recursive_sync(test_db_url, test_dsn):
-    drive = FakeDrive()
+def test_catalog_upload_download_and_recursive_sync(test_db_url, test_dsn, fake_drive):
+    drive = fake_drive
     app = create_app(Settings(_env_file=None, database_url=test_db_url))
     app.dependency_overrides[get_drive] = lambda: drive
     content = f"PDF de teste {drive.scope}".encode()
