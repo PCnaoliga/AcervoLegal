@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acervolegal"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.15,<2",
+    "asyncpg>=0.31,<1",
+    "fastapi>=0.115,<1",
+    "google-api-python-client>=2.160,<3",
+    "google-auth[requests]>=2.38,<3",
+    "google-auth-httplib2>=0.2,<1",
+    "google-auth-oauthlib>=1.6,<2",
+    "httplib2>=0.22,<1",
+    "pydantic-settings>=2.8,<3",
+    "python-multipart>=0.0.26,<1",
+    "sqlalchemy[asyncio]>=2.0.44,<3",
+    "uvicorn>=0.34,<1",
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.28,<1", "pytest>=8,<10"]
+
+[tool.setuptools.packages.find]
+include = ["app*", "scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
