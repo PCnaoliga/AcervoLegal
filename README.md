@@ -128,6 +128,18 @@ citações de seções livres da resenha.
 Veja [Contratos](docs/CONTRATOS.md) para os campos do frontmatter e o
 rascunho da integração com o LinkFlow, que ainda não foi implementada.
 
+Ao iniciar uma resenha, o AcervoLegal escolhe um modelo UTF-8 de
+[`app/templates_md/`](app/templates_md/):
+
+- `Template-Resenha.md` para `ficcao`, `nao_ficcao` e `diversao`, com seções
+  de avaliação e campos para capítulos, link e datas.
+- `Template-tecnico.md` para `tecnico`, `artigo` e `referencia`, com campo
+  e WikiLink para uma nota do Obsidian e espaço para um resumo pesquisável.
+
+Os modelos valem apenas para novas resenhas; a troca de modelos não
+reescreve notas existentes. O sync ignora pastas chamadas `_templates` ou
+`templates_md`, e os campos extras permanecem no YAML.
+
 Os caminhos das resenhas são relativos a `REVIEWS_REPO_PATH` (`./resenhas` por
 padrão). Você pode editar o corpo e o frontmatter diretamente e executar
 `POST /sync/reviews` para atualizar o índice. Se mover uma nota dentro dessa

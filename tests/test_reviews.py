@@ -1,15 +1,19 @@
 import asyncio
 import os
 import subprocess
+from datetime import datetime
 from decimal import Decimal
 from uuid import uuid4
 
 import asyncpg
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
+from app.catalog import CATEGORY_FOLDERS, Category
 from app.config import Settings
 from app.main import create_app
+from app.services import reviews_git
 from app.services.reviews_git import ReviewError, ReviewsGit, SavedReview, parse_review, slugify
 
 
@@ -250,3 +254,105 @@ def test_review_write_rejects_directory_swapped_for_link(tmp_path, monkeypatch):
     with pytest.raises(ReviewError):
         store._write("ficcao/nota.md", document, create_only=True)
     assert swapped and list(external.iterdir()) == []
+
+
+@pytest.mark.parametrize(("category", "is_technical"), [
+    (Category.ficcao, False),
+    (Category.nao_ficcao, False),
+    (Category.diversao, False),
+    (Category.tecnico, True),
+    (Category.artigo, True),
+    (Category.referencia, True),
+])
+def test_init_review_uses_the_category_template(catalog, category, is_technical):
+    client, create, root = catalog
+    item = create(title="Astronomia e ação: exemplos", author="Autora", category=category,
+                  status="lendo", progress_page=4, progress_percent=25, rating=8, tags=["céu"])
+    url = f"/items/{item['id']}/init-review"
+    response = client.post(url)
+    assert response.status_code == 200, response.text
+    entry = response.json()
+    assert entry["review_md_path"] == f"{CATEGORY_FOLDERS[category]}/astronomia-e-acao-exemplos-{item['id']}.md"
+    path = root / entry["review_md_path"]
+    assert path.read_text(encoding="utf-8") == entry["content"]
+    document = parse_review(entry["content"])
+    common = {
+        "acervo_id": item["id"], "title": item["title"], "author": "Autora", "category": category,
+        "status": "lendo", "progress_page": 4, "progress_percent": 25, "rating": 8, "tags": ["céu"],
+        "gdrive_file_id": None, "updated_at": document.metadata["updated_at"],
+    }
+    assert datetime.fromisoformat(document.metadata["updated_at"]) == datetime.fromisoformat(item["updated_at"])
+    if is_technical:
+        assert document.metadata == {**common, "obsidian_note": ""}
+        assert document.body.startswith(f"\n# {item['title']}\n")
+        assert "[[nome-da-nota-ou-moc]]" in document.body and "**Resumo rápido:**" in document.body
+    else:
+        assert document.metadata == {
+            **common, "quant_capitulos": None, "link_livro": "", "data_inicio": "", "data_final": "",
+        }
+        assert document.body.splitlines()[1::2] == [
+            "# Sinopse", "# O que achei da história", "# O que achei dos personagens",
+            "# Momentos favoritos", "# Pontos positivos", "# Pontos negativos",
+            "# Prints de momentos", "# Veredito final",
+        ]
+    assert client.get(f"/items/{item['id']}").json()["review_cache"] == document.body
+    with path.open("a", encoding="utf-8") as file:
+        file.write("\nEdição local que não deve ser substituída.\n")
+    assert client.post(url).json()["content"] == path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("category", "extras"), [
+    ("ficcao", {
+        "quant_capitulos": 23, "link_livro": "https://example.invalid/livro",
+        "data_inicio": "2027-01-01", "data_final": "2027-01-07",
+    }),
+    ("artigo", {"obsidian_note": "[[Anotações sobre astrolábios]]"}),
+])
+def test_sync_and_review_updates_keep_extra_yaml_and_ignore_templates(catalog, category, extras):
+    client, create, root = catalog
+    item = create(title="Documento de exemplo", category=category)
+    api = f"/items/{item['id']}"
+    entry = client.post(f"{api}/init-review").json()
+    path = root / entry["review_md_path"]
+    document = parse_review(entry["content"])
+    marker = f"resumo{uuid4().hex}"
+    body = f"{document.body}\nResumo sobre astrolábios: {marker}.\n"
+    saved = "---\n" + yaml.safe_dump({**document.metadata, **extras, "status": "lido"},
+                                      allow_unicode=True, sort_keys=False) + "---\n" + body
+    path.write_text(saved, encoding="utf-8")
+
+    # Um modelo com o mesmo UUID e outro inválido não entram sequer nos contadores.
+    (root / "_templates").mkdir()
+    (root / "_templates" / "Template-Resenha.md").write_text(saved, encoding="utf-8")
+    nested = root / CATEGORY_FOLDERS[Category(category)] / "templates_md"
+    nested.mkdir()
+    (nested / "Template-tecnico.md").write_bytes(b"\xff")
+    assert client.post("/sync/reviews").json() == {"checked": 1, "updated": 1, "skipped": 0, "errors": []}
+    assert path.read_text(encoding="utf-8") == saved
+    detail = client.get(api).json()
+    assert detail["status"] == "lido" and detail["review_cache"] == body
+    assert client.get("/items", params={"q": f"astrolábio {marker}"}).json()["total"] == 1
+
+    assert client.patch(api, json={"status": "lendo", "rating": 9}).status_code == 200
+    adjusted = parse_review(path.read_text(encoding="utf-8"))
+    assert adjusted.body == body and adjusted.metadata["status"] == "lendo"
+    assert all(adjusted.metadata[key] == value for key, value in extras.items())
+
+    replacement = "\nNovo conteúdo, sem alterar o YAML.\n"
+    assert client.put(f"{api}/review", json={"content": replacement}).status_code == 200
+    assert path.read_text(encoding="utf-8") == adjusted.header + replacement
+
+
+def test_invalid_template_does_not_leak_its_path_or_create_a_review(catalog, monkeypatch):
+    client, create, root = catalog
+    model_dir = root / "modelos-de-teste"
+    model_dir.mkdir()
+    (model_dir / "Template-tecnico.md").write_bytes(b"\xff")
+    monkeypatch.setattr(reviews_git, "_TEMPLATE_ROOT", model_dir)
+    item = create(category="tecnico")
+    api = f"/items/{item['id']}"
+    response = client.post(f"{api}/init-review")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Não foi possível carregar o modelo Markdown da categoria."}
+    assert client.get(api).json()["review_md_path"] is None
+    assert not (root / "tecnico").exists()

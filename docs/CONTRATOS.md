@@ -9,7 +9,7 @@ delimitador é Markdown livre e fica indexado no catálogo como `review_cache`.
 
 | Campo | Tipo e uso |
 | --- | --- |
-| `acervo_id` | UUID do item. Identificador usado pelo sync; não renomeie nem reutilize em outra nota. |
+| `acervo_id` | UUID do item. Identificador usado pelo sync; não altere nem reutilize em outra nota. |
 | `title`, `author`, `category` | Metadados descritivos do catálogo. `author` pode ser `null`. A edição externa desses campos não sobrescreve o catálogo pelo sync. |
 | `status` | `quero_ler`, `lendo`, `lido` ou `abandonado`. |
 | `progress_page` | Inteiro de 0 a 2.147.483.647; não pode exceder `total_pages` quando esse dado existe no catálogo. |
@@ -19,9 +19,24 @@ delimitador é Markdown livre e fica indexado no catálogo como `review_cache`.
 | `gdrive_file_id` | ID do arquivo vinculado no Drive ou `null`. Informativo; o sync não altera o armazenamento a partir do YAML. |
 | `updated_at` | Timestamp ISO 8601 escrito pela API; informativo no sync. |
 
-- `POST /items/{id}/init-review` cria a nota na subpasta da categoria, com
-  nome `<slug>-<uuid>.md`, ou reutiliza a nota já vinculada. O template do
-  corpo continua sendo o existente em `app/services/reviews_git.py`.
+### Modelos por categoria
+
+Os modelos UTF-8 são versionados em [`app/templates_md/`](../app/templates_md/).
+`POST /items/{id}/init-review` preenche os campos comuns com os dados do item
+e grava `<slug>-<uuid>.md` na subpasta da categoria. Notas existentes são
+reutilizadas, sem troca de modelo.
+
+| Modelo | Categorias | Campos extras e corpo |
+| --- | --- | --- |
+| [`Template-Resenha.md`](../app/templates_md/Template-Resenha.md) | `ficcao`, `nao_ficcao`, `diversao` | `quant_capitulos` começa nulo; `link_livro`, `data_inicio` e `data_final` começam como texto vazio. O corpo traz as seções de avaliação, da sinopse ao veredito. |
+| [`Template-tecnico.md`](../app/templates_md/Template-tecnico.md) | `tecnico`, `artigo`, `referencia` | `obsidian_note` começa como texto vazio. O corpo inclui o título do item, o WikiLink `[[nome-da-nota-ou-moc]]` para substituir manualmente e espaço para um resumo indexado. |
+
+Os campos extras são locais ao Markdown: não têm validação nem colunas
+próprias no catálogo. O WikiLink é um ponto de partida, não uma integração
+com o CofreObsidian nem um espelho automático de `obsidian_note`.
+
+### Edição e sincronização
+
 - `PUT /items/{id}/review` atualiza somente o corpo, preservando o cabeçalho
   existente. `PATCH /items/{id}` reflete no YAML os campos alterados e
   `updated_at`, preservando o corpo e os valores das propriedades não alteradas.
@@ -30,8 +45,9 @@ delimitador é Markdown livre e fica indexado no catálogo como `review_cache`.
   sobrescrevem valores, salvo o cálculo do percentual descrito acima. Nota
   sem `acervo_id` ou com ID de item inexistente é ignorada. ID inválido,
   duplicado, YAML malformado ou UTF-8 inválido são relatados em `errors`.
-  Arquivos e diretórios ocultos, links simbólicos e nomes inválidos não são
-  usados como resenhas.
+  O sync não reescreve os campos extras do YAML. As pastas `_templates` e
+  `templates_md`, arquivos e diretórios ocultos, links simbólicos e nomes
+  inválidos não entram na varredura.
 - Citações registradas pela API ficam no PostgreSQL. A seção de citações
   no Markdown é texto livre; não existe espelhamento automático.
 

@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import yaml
 
-from app.catalog import CATEGORY_FOLDERS
+from app.catalog import CATEGORY_FOLDERS, Category
 from app.models import Item
 from app.review_paths import review_path_parts
 from app.services.catalog_files import GDRIVE
@@ -22,6 +22,16 @@ _OPENING = re.compile(r"\A---[ \t]*\r?\n")
 _CLOSING = re.compile(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
 _SLUG_SEPARATOR = re.compile(r"[^a-z0-9]+")
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_TEMPLATE_ROOT = Path(__file__).resolve().parents[1] / "templates_md"
+_TEMPLATE_DIRECTORIES = {"_templates", "templates_md"}
+_REVIEW_TEMPLATES = {
+    Category.ficcao: "Template-Resenha.md",
+    Category.nao_ficcao: "Template-Resenha.md",
+    Category.diversao: "Template-Resenha.md",
+    Category.tecnico: "Template-tecnico.md",
+    Category.artigo: "Template-tecnico.md",
+    Category.referencia: "Template-tecnico.md",
+}
 
 
 class ReviewError(RuntimeError):
@@ -109,6 +119,21 @@ def _item_metadata(item: Item) -> dict:
     }
 
 
+def _new_review(item: Item) -> ReviewDocument:
+    template_path = _TEMPLATE_ROOT / _REVIEW_TEMPLATES[item.category]
+    try:
+        template = parse_review(template_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ReviewError) as error:
+        raise ReviewError("Não foi possível carregar o modelo Markdown da categoria.") from error
+    if template is None:
+        raise ReviewError("O modelo Markdown da categoria não tem frontmatter.")
+    title = " ".join(item.title.splitlines())
+    return _render(
+        {**template.metadata, **_item_metadata(item)},
+        template.body.replace("{{title}}", title),
+    )
+
+
 class ReviewsGit:
     def __init__(self, root: Path, auto_commit: bool):
         self.root = root.resolve()
@@ -167,7 +192,9 @@ class ReviewsGit:
                 for directory, dirs, files, fd in os.fwalk(
                     ".", follow_symlinks=False, onerror=on_error, dir_fd=root_fd,
                 ):
-                    dirs[:] = [name for name in dirs if not name.startswith(".")]
+                    dirs[:] = [
+                        name for name in dirs if not name.startswith(".") and name not in _TEMPLATE_DIRECTORIES
+                    ]
                     for name in files:
                         relative = (Path(directory) / name).as_posix()
                         try:
@@ -236,8 +263,7 @@ class ReviewsGit:
         path = f"{folder}/{slugify(item.title)}-{item.id}.md"
         if self._exists(path):
             return SavedReview(path, self._read_linked(path, item.id), False)
-        title = " ".join(item.title.splitlines())
-        document = _render(_item_metadata(item), f"\n# {title}\n\n## Resenha\n\n## Citações Favoritas\n")
+        document = _new_review(item)
         self._write(path, document, create_only=True)
         return SavedReview(path, document, True)
 
