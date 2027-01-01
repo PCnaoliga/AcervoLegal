@@ -2,9 +2,10 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from app.catalog import Category, Status
+from app.review_paths import review_path_parts
 from app.schemas.quote import QuoteRead
 from app.schemas.reading import PositivePage, Rating, ReadingUpdate, Tag, Title
 
@@ -74,6 +75,16 @@ class ItemRead(BaseModel):
     source_link_id: UUID | None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("review_md_path")
+    @classmethod
+    def relative_review_path(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                review_path_parts(value)
+            except ValueError:
+                return None  # Não devolve caminhos inválidos vindos de dados legados.
+        return value
 
 
 class ItemDetail(ItemRead):

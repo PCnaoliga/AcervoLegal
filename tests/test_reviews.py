@@ -1,4 +1,5 @@
 import asyncio
+import os
 import subprocess
 from decimal import Decimal
 from uuid import uuid4
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from app.services.reviews_git import ReviewsGit, SavedReview, parse_review
+from app.services.reviews_git import ReviewError, ReviewsGit, SavedReview, parse_review, slugify
 
 
 def git(path, *args):
@@ -149,3 +150,103 @@ def test_review_git_autocommit_only_commits_linked_file(tmp_path):
     assert store.commit(SavedReview("teste.md", document, True)) is None
     assert git(tmp_path, "show", "--pretty=format:", "--name-only", "HEAD") == "resenhas/teste.md"
     assert git(tmp_path, "diff", "--cached", "--name-only") == "nao-incluir.txt"
+
+
+@pytest.mark.parametrize(("title", "slug"), [
+    ("  Ação: Órbita & Café!  ", "acao-orbita-cafe"),
+    ("a", "a"),
+    ("?!", "item"),
+    ("", "item"),
+    ("a" * 79 + " b", "a" * 79),
+])
+def test_slugify_handles_accents_punctuation_and_short_titles(title, slug):
+    assert slugify(title) == slug
+
+
+def test_sync_skips_unlinked_yaml_and_reports_invalid_utf8_and_invalid_yaml_values(review_client):
+    client, root, item_id, _ = review_client
+    (root / "sem-id.md").write_text("---\ntitle: Sem identificador\n---\nTexto\n", encoding="utf-8")
+    (root / "yaml-invalido.md").write_text("---\nacervo_id: 2026-99-01\n---\n", encoding="utf-8")
+    (root / "id-invalido.md").write_text("---\nacervo_id: nao-e-uuid\n---\n", encoding="utf-8")
+    (root / "utf8-invalido.md").write_bytes(f"---\nacervo_id: {item_id}\n---\n".encode() + b"\xff")
+    (root / "sem-fechamento.md").write_text(f"---\nacervo_id: {item_id}\n", encoding="utf-8")
+    response = client.post("/sync/reviews")
+    assert response.status_code == 200
+    data = response.json()
+    assert (data["checked"], data["skipped"], data["updated"]) == (5, 1, 0)
+    assert {entry["path"] for entry in data["errors"]} == {
+        "yaml-invalido.md", "id-invalido.md", "utf8-invalido.md", "sem-fechamento.md",
+    }
+    assert "UTF-8" in next(entry["message"] for entry in data["errors"] if entry["path"] == "utf8-invalido.md")
+    assert str(root) not in response.text
+    assert client.get(f"/items/{item_id}").json()["review_cache"] is None
+
+
+def test_review_files_do_not_follow_links_or_read_special_files(tmp_path):
+    root = tmp_path / "resenhas"
+    root.mkdir()
+    external = tmp_path / "externo"
+    external.mkdir()
+    note = external / "nota.md"
+    note.write_text("---\nacervo_id: null\n---\nTexto externo\n", encoding="utf-8")
+    fifo = root / "entrada.md"
+    os.mkfifo(fifo)
+    (root / "link.md").symlink_to(note)
+    (root / "pasta").symlink_to(external, target_is_directory=True)
+    (root / "ciclo").symlink_to("ciclo")
+    # Um nome que não é UTF-8 não pode chegar ao banco ou ao JSON de erros.
+    fd = os.open(os.fsencode(root) + b"/nome-\xff.md", os.O_WRONLY | os.O_CREAT, 0o600)
+    os.close(fd)
+    store = ReviewsGit(root, auto_commit=False)
+    document = parse_review("---\nacervo_id: null\n---\nNão deve gravar.\n")
+    for invalid in (str(note), "../externo/nota.md", "pasta/nota.md", "link.md", "ciclo/nota.md", "entrada.md"):
+        with pytest.raises(ReviewError) as error:
+            store.read(invalid)
+        assert str(tmp_path) not in str(error.value)
+        with pytest.raises(ReviewError):
+            store._write(invalid, document)
+    with pytest.raises(ReviewError):
+        store._write("pasta/nova.md", document, create_only=True)
+    assert not (external / "nova.md").exists()
+    assert note.read_text(encoding="utf-8").endswith("Texto externo\n")
+    assert store.paths() == ["entrada.md"]
+
+
+def test_legacy_absolute_review_path_is_not_exposed_by_api_or_ui(review_client):
+    client, root, item_id, query = review_client
+    outside = str(root.parent / "externa.md")
+    asyncio.run(query("UPDATE items SET review_md_path = $1 WHERE id = $2", outside, item_id))
+    detail = client.get(f"/items/{item_id}")
+    assert detail.status_code == 200 and detail.json()["review_md_path"] is None
+    assert outside not in detail.text
+    web = client.get(f"/ui/items/{item_id}")
+    assert web.status_code == 200 and outside not in web.text
+    response = client.post(f"/items/{item_id}/init-review")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Caminho de resenha inválido."}
+    assert outside not in response.text
+
+
+def test_review_write_rejects_directory_swapped_for_link(tmp_path, monkeypatch):
+    root = tmp_path / "resenhas"
+    category = root / "ficcao"
+    category.mkdir(parents=True)
+    external = tmp_path / "externo"
+    external.mkdir()
+    store = ReviewsGit(root, auto_commit=False)
+    opened = os.open
+    swapped = False
+
+    def swap_before_open(path, flags, *args, **kwargs):
+        nonlocal swapped
+        if path == "ficcao" and not swapped:
+            category.rename(root / "anterior")
+            category.symlink_to(external, target_is_directory=True)
+            swapped = True
+        return opened(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_before_open)
+    document = parse_review("---\nacervo_id: null\n---\nCorpo\n")
+    with pytest.raises(ReviewError):
+        store._write("ficcao/nota.md", document, create_only=True)
+    assert swapped and list(external.iterdir()) == []

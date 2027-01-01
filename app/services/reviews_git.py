@@ -4,21 +4,24 @@ import re
 import stat
 import subprocess
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from tempfile import NamedTemporaryFile
-from uuid import UUID
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import yaml
 
 from app.catalog import CATEGORY_FOLDERS
 from app.models import Item
+from app.review_paths import review_path_parts
 from app.services.catalog_files import GDRIVE
 
 logger = logging.getLogger(__name__)
 _OPENING = re.compile(r"\A---[ \t]*\r?\n")
 _CLOSING = re.compile(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
 _SLUG_SEPARATOR = re.compile(r"[^a-z0-9]+")
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 class ReviewError(RuntimeError):
@@ -73,7 +76,7 @@ def parse_review(text: str) -> ReviewDocument | None:
         raise ReviewError("Frontmatter YAML sem delimitador de fechamento.")
     try:
         metadata = yaml.safe_load(text[opening.end():closing.start()])
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError) as error:
         raise ReviewError("Frontmatter YAML inválido.") from error
     if metadata is None:
         metadata = {}
@@ -111,35 +114,85 @@ class ReviewsGit:
         self.root = root.resolve()
         self.auto_commit = auto_commit
 
-    def _path(self, relative_path: str) -> Path:
-        relative = PurePosixPath(relative_path)
-        if relative.is_absolute() or relative.suffix != ".md" or any(p.startswith(".") for p in relative.parts):
-            raise ReviewError("Caminho de resenha inválido.")
-        candidate = self.root.joinpath(*relative.parts)
-        if candidate.resolve() != candidate:
-            raise ReviewError("Links simbólicos não são aceitos para resenhas.")
-        return candidate
+    @contextmanager
+    def _directory(self, parts: tuple[str, ...] = (), *, create: bool = False) -> Iterator[int]:
+        # Cada operação usa o diretório aberto, sem reavaliar caminhos ou seguir symlinks.
+        fd = os.open(self.root.anchor, _DIRECTORY_FLAGS)
+        try:
+            for part in (*self.root.parts[1:], *parts):
+                if create:
+                    try:
+                        os.mkdir(part, dir_fd=fd)
+                    except FileExistsError:
+                        pass
+                child = os.open(part, _DIRECTORY_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
+
+    @contextmanager
+    def _note(self, relative_path: str, *, create: bool = False) -> Iterator[tuple[int, str]]:
+        try:
+            *parents, name = review_path_parts(relative_path)
+        except ValueError as error:
+            raise ReviewError("Caminho de resenha inválido.") from error
+        with self._directory(tuple(parents), create=create) as fd:
+            yield fd, name
+
+    @staticmethod
+    def _require_regular(info: os.stat_result) -> None:
+        if not stat.S_ISREG(info.st_mode):
+            raise ReviewError("A resenha precisa ser um arquivo regular, sem links simbólicos.")
+
+    def _exists(self, relative_path: str) -> bool:
+        try:
+            with self._note(relative_path) as (fd, name):
+                self._require_regular(os.stat(name, dir_fd=fd, follow_symlinks=False))
+                return True
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise ReviewError("Não foi possível verificar o caminho da resenha.") from error
 
     def paths(self) -> list[str]:
         def on_error(error: OSError) -> None:
-            raise ReviewError("Não foi possível listar o diretório de resenhas.") from error
+            if not isinstance(error, FileNotFoundError):
+                raise error
 
-        if not self.root.exists():
-            return []
         paths = []
-        for directory, dirs, files in os.walk(self.root, onerror=on_error):
-            current = Path(directory)
-            dirs[:] = [name for name in dirs if not name.startswith(".") and not (current / name).is_symlink()]
-            paths.extend(
-                (current / name).relative_to(self.root).as_posix()
-                for name in files
-                if name.endswith(".md") and not name.startswith(".") and not (current / name).is_symlink()
-            )
+        try:
+            with self._directory() as root_fd:
+                for directory, dirs, files, fd in os.fwalk(
+                    ".", follow_symlinks=False, onerror=on_error, dir_fd=root_fd,
+                ):
+                    dirs[:] = [name for name in dirs if not name.startswith(".")]
+                    for name in files:
+                        relative = (Path(directory) / name).as_posix()
+                        try:
+                            review_path_parts(relative)
+                            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                        except (ValueError, FileNotFoundError):
+                            continue
+                        if not stat.S_ISLNK(info.st_mode):
+                            paths.append(relative)
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise ReviewError("Não foi possível listar o diretório de resenhas.") from error
         return sorted(paths)
 
     def read(self, relative_path: str) -> ReviewDocument | None:
         try:
-            text = self._path(relative_path).read_bytes().decode("utf-8")
+            with self._note(relative_path) as (fd, name):
+                handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                try:
+                    self._require_regular(os.fstat(handle))
+                    with os.fdopen(handle, "rb", closefd=False) as file:
+                        text = file.read().decode("utf-8")
+                finally:
+                    os.close(handle)
         except (OSError, UnicodeError) as error:
             raise ReviewError("Não foi possível ler a resenha em UTF-8.") from error
         return parse_review(text)
@@ -151,25 +204,29 @@ class ReviewsGit:
         return document
 
     def _write(self, relative_path: str, document: ReviewDocument, *, create_only: bool = False) -> None:
-        path = self._path(relative_path)
-        temporary = None
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(dir=path.parent, prefix=".resenha-", delete=False) as file:
-                temporary = Path(file.name)
-                if path.exists():
-                    os.fchmod(file.fileno(), stat.S_IMODE(path.stat().st_mode))
-                file.write(document.text.encode("utf-8"))
-            if create_only:
-                # Publica o arquivo completo sem sobrescrever um caminho já existente.
-                os.link(temporary, path)
-            else:
-                temporary.replace(path)
+            data = document.text.encode("utf-8")
+            with self._note(relative_path, create=create_only) as (fd, name):
+                temporary = f".resenha-{uuid4().hex}"
+                handle = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=fd)
+                try:
+                    with os.fdopen(handle, "wb") as file:
+                        if not create_only:
+                            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                            self._require_regular(info)
+                            os.fchmod(file.fileno(), info.st_mode & 0o777)
+                        file.write(data)
+                    if create_only:
+                        os.link(temporary, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                    else:
+                        os.replace(temporary, name, src_dir_fd=fd, dst_dir_fd=fd)
+                finally:
+                    try:
+                        os.unlink(temporary, dir_fd=fd)
+                    except FileNotFoundError:
+                        pass
         except (OSError, UnicodeError) as error:
             raise ReviewError("Não foi possível gravar a resenha.") from error
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
 
     def initialize(self, item: Item) -> SavedReview:
         if item.review_md_path:
@@ -177,7 +234,7 @@ class ReviewsGit:
             return SavedReview(path, self._read_linked(path, item.id), False)
         folder = CATEGORY_FOLDERS[item.category]
         path = f"{folder}/{slugify(item.title)}-{item.id}.md"
-        if self._path(path).exists():
+        if self._exists(path):
             return SavedReview(path, self._read_linked(path, item.id), False)
         title = " ".join(item.title.splitlines())
         document = _render(_item_metadata(item), f"\n# {title}\n\n## Resenha\n\n## Citações Favoritas\n")
