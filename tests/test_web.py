@@ -11,6 +11,8 @@ from app.catalog import Category
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
+from app.services.reviews_git import parse_review
+from app.services.storage.gdrive import FOLDER_MIME
 from app.web.markdown import render_markdown
 
 
@@ -239,3 +241,81 @@ def test_web_upload_entry_is_searchable_and_duplicate_is_not_resent(catalog, fak
         assert client.get("/items", params={"q": marker}).json()["total"] == 1
     finally:
         asyncio.run(clean_up())
+
+
+def test_catalog_pagination_outside_the_result_and_validation_limits(catalog):
+    client, create, _ = catalog
+    marker = f"limite{uuid4().hex}"
+    create(title=marker)
+    query = {"q": marker, "page": 2, "page_size": 1}
+    response = client.get("/items", params=query)
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 1, "page": 2, "page_size": 1}
+    page = client.get("/ui", params=query)
+    assert page.status_code == 200 and "Não há itens nesta página" in page.text
+    assert HTML(page.text).find("a", href=f"/ui?q={marker}&page_size=1")
+
+    for invalid in ({"page": 0}, {"page": 2_147_483_648}, {"page_size": 0}, {"page_size": 101}):
+        assert client.get("/items", params=invalid).status_code == 422
+        html_error = client.get("/ui", params=invalid, headers={"HX-Request": "true"})
+        assert html_error.status_code == 422
+        assert "Um filtro ou número de página é inválido." in html_error.text
+
+
+def test_web_detail_actions_use_existing_endpoints(catalog):
+    client, create, root = catalog
+    item = create(title="Uma resenha de teste", category="artigo")
+    api = f"/items/{item['id']}"
+    ui = f"/ui/items/{item['id']}"
+    response = client.get(ui)
+    html = HTML(response.text)
+    assert html.find("form", id="init-review-form", action=f"{api}/init-review", method="post")
+    assert html.find("form", id="quote-form", action=f"{api}/quotes", method="post")
+    assert html.find("textarea", name="content", required=None)
+    assert html.find("script", src="/ui/static/item_actions.js")
+
+    initialized = client.post(f"{api}/init-review")
+    assert initialized.status_code == 200
+    path = initialized.json()["review_md_path"]
+    assert parse_review((root / path).read_text(encoding="utf-8")).metadata["title"] == item["title"]
+    assert client.post(f"{api}/quotes", json={"content": " ", "page": 7, "note": "rascunho"}).status_code == 422
+    quote = client.post(f"{api}/quotes", json={"content": "<b>Trecho</b>", "page": 7})
+    assert quote.status_code == 201
+    detail = client.get(ui).text
+    assert "Iniciar resenha (.md)" not in detail
+    assert path in detail and "&lt;b&gt;Trecho&lt;/b&gt;" in detail and "Página 7" in detail
+    assert "<b>Trecho</b>" not in (root / path).read_text(encoding="utf-8")
+
+
+def test_web_sync_panel_uses_existing_endpoints_and_reports_both_summaries(catalog, fake_drive):
+    client, create, root = catalog
+    client.app.dependency_overrides[get_drive] = lambda: fake_drive
+    item = create(title="Nota para sincronizar")
+    entry = client.post(f"/items/{item['id']}/init-review").json()
+    with (root / entry["review_md_path"]).open("a", encoding="utf-8") as document:
+        document.write("\nNova linha externa.\n")
+
+    # O formato não suportado fornece um erro sem gravar nada no Drive.
+    fake_drive.children[fake_drive.ref("tecnico")] = [
+        {"id": fake_drive.ref("nested"), "mimeType": FOLDER_MIME, "name": "subpasta"},
+    ]
+    fake_drive.children[fake_drive.ref("nested")] = [
+        {"id": fake_drive.ref("unsupported"), "mimeType": "application/octet-stream", "name": "arquivo.invalid"},
+    ]
+    response = client.get("/ui/sync")
+    assert response.status_code == 200
+    html = HTML(response.text)
+    assert html.find("a", href="/ui/sync")
+    assert html.find("form", action="/sync/drive", method="post", **{"data-sync-form": None})
+    assert html.find("form", action="/sync/reviews", method="post", **{"data-sync-form": None})
+    assert html.find("script", src="/ui/static/sync.js")
+    assert "/ui/sync" not in client.get("/openapi.json").json()["paths"]
+
+    reviews = client.post("/sync/reviews")
+    assert reviews.status_code == 200
+    assert reviews.json() == {"checked": 1, "updated": 1, "skipped": 0, "errors": []}
+    drive = client.post("/sync/drive")
+    assert drive.status_code == 200
+    summary = drive.json()
+    assert summary["checked"] == 1 and summary["added"] == summary["skipped_duplicate"] == 0
+    assert len(summary["errors"]) == 1 and summary["errors"][0]["path"].endswith("/arquivo.invalid")

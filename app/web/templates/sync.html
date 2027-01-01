@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Sincronização · AcervoLegal{% endblock %}
+{% block scripts %}
+  <script src="{{ request.url_for('ui_static', path='sync.js').path }}" defer></script>
+{% endblock %}
+{% macro sync_panel(id, title, description, action, button_label) %}
+  <section class="panel entry-panel" aria-labelledby="{{ id }}-title">
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    <p class="muted">{{ description }}</p>
+    <form data-sync-form method="post" action="{{ action }}">
+      <button type="submit" disabled>{{ button_label }}</button>
+      <p class="form-feedback" role="status" aria-live="polite"></p>
+    </form>
+    <div class="sync-summary" data-sync-summary></div>
+  </section>
+{% endmacro %}
+{% block main %}
+  <a class="back-link" href="{{ request.url_for('web_catalog').path }}">← Voltar ao catálogo</a>
+  <header class="page-header">
+    <h1>Sincronização</h1>
+    <p>Atualize o catálogo a partir das suas pastas. Cada ação inicia uma sincronização separada.</p>
+  </header>
+  <noscript><p class="notice">Ative o JavaScript para executar a sincronização nesta página.</p></noscript>
+  <div class="entry-grid">
+    {{ sync_panel('drive', 'Google Drive', 'Verifica as pastas do acervo e cataloga novos arquivos. Não apaga itens do catálogo.',
+       request.url_for('synchronize_drive').path, 'Sincronizar Google Drive') }}
+    {{ sync_panel('reviews', 'Resenhas Markdown', 'Lê as resenhas locais e atualiza o índice e os metadados de leitura.',
+       request.url_for('synchronize_reviews').path, 'Sincronizar Resenhas Markdown') }}
+  </div>
+{% endblock %}

@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ item.title if item else "Detalhe do item" }} · AcervoLegal{% endblock %}
 {% block scripts %}
-  {% if item %}<script src="{{ request.url_for('ui_static', path='reading.js').path }}" defer></script>{% endif %}
+  {% if item %}
+    <script src="{{ request.url_for('ui_static', path='reading.js').path }}" defer></script>
+    <script src="{{ request.url_for('ui_static', path='item_actions.js').path }}" defer></script>
+  {% endif %}
 {% endblock %}
 {% block main %}
   <a class="back-link" href="{{ back_url }}">← Voltar ao catálogo</a>
@@ -72,26 +75,55 @@
 
     <section class="panel detail-panel" aria-labelledby="review-title">
       <h2 id="review-title">Resenha</h2>
-      {% if review_html %}
-        <div class="markdown">{{ review_html }}</div>
-      {% else %}
-        <p class="muted">Não há resenha indexada para este item.</p>
+      <div id="review-preview">
+        {% if item.review_md_path %}
+          <p class="muted">Arquivo: <code>{{ item.review_md_path }}</code></p>
+        {% endif %}
+        {% if review_html %}
+          <div class="markdown">{{ review_html }}</div>
+        {% else %}
+          <p class="muted">Não há resenha indexada para este item.</p>
+        {% endif %}
+      </div>
+      {% if not item.review_md_path %}
+        <form id="init-review-form" method="post" action="{{ request.url_for('init_review', item_id=item.id).path }}">
+          <button type="submit" disabled>Iniciar resenha (.md)</button>
+        </form>
       {% endif %}
+      <p id="review-feedback" class="form-feedback" role="status" aria-live="polite"></p>
     </section>
     <section class="panel detail-panel" aria-labelledby="quotes-title">
       <h2 id="quotes-title">Citações</h2>
-      {% if item.quotes %}
-        {% for quote in item.quotes %}
-          <figure class="quote">
-            <blockquote>{{ quote.content }}</blockquote>
-            {% if quote.page or quote.note %}
-              <figcaption>{% if quote.page %}Página {{ quote.page }}{% endif %}{% if quote.page and quote.note %} · {% endif %}{{ quote.note or '' }}</figcaption>
-            {% endif %}
-          </figure>
-        {% endfor %}
-      {% else %}
-        <p class="muted">Ainda não há citações no catálogo.</p>
-      {% endif %}
+      <div id="quote-list">
+        {% if item.quotes %}
+          {% for quote in item.quotes %}
+            <figure class="quote">
+              <blockquote>{{ quote.content }}</blockquote>
+              {% if quote.page or quote.note %}
+                <figcaption>{% if quote.page %}Página {{ quote.page }}{% endif %}{% if quote.page and quote.note %} · {% endif %}{{ quote.note or '' }}</figcaption>
+              {% endif %}
+            </figure>
+          {% endfor %}
+        {% else %}
+          <p id="quotes-empty" class="muted">Ainda não há citações no catálogo.</p>
+        {% endif %}
+      </div>
+      <form id="quote-form" class="entry-form" method="post" action="{{ request.url_for('add_quote', item_id=item.id).path }}">
+        <fieldset disabled>
+          <legend>Adicionar citação</legend>
+          <label>Trecho
+            <textarea name="content" rows="3" required></textarea>
+          </label>
+          <label>Página <span class="field-optional">opcional</span>
+            <input type="number" name="page" min="1" max="2147483647" step="1">
+          </label>
+          <label>Comentário <span class="field-optional">opcional</span>
+            <textarea name="note" rows="2"></textarea>
+          </label>
+          <div class="actions"><button type="submit">Adicionar citação</button></div>
+        </fieldset>
+        <p class="form-feedback" role="status" aria-live="polite"></p>
+      </form>
     </section>
   {% endif %}
 {% endblock %}

@@ -30,7 +30,7 @@
 body { margin: 0; background: var(--canvas); color: var(--text); font: 1rem/1.55 system-ui, sans-serif; }
 a { color: var(--accent); text-underline-offset: 0.2em; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 .site-header { background: var(--surface); border-bottom: 1px solid var(--line); }
 .site-header-inner, .layout { max-width: 70rem; margin: 0 auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 .site-header-inner { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-block: 0.85rem; }
@@ -45,7 +45,7 @@ button, input, select { font: inherit; }
 .filter-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.9rem; }
 .search-field, .actions { grid-column: 1 / -1; }
 label { display: grid; gap: 0.3rem; font-weight: 620; }
-input, select {
+input, select, textarea {
   width: 100%; min-height: 2.65rem; border: 1px solid var(--line); border-radius: 0.5rem;
   padding: 0.45rem 0.6rem; background: var(--surface); color: var(--text); font-weight: normal;
 }
@@ -91,11 +91,14 @@ progress { width: 100%; accent-color: var(--accent); }
   display: grid; gap: 0.75rem; min-inline-size: 0; padding: 0; margin: 0; border: 0;
 }
 .entry-form label { display: block; }
-.entry-form input, .entry-form select { display: block; margin-top: 0.3rem; }
+.entry-form input, .entry-form select, .entry-form textarea { display: block; margin-top: 0.3rem; }
+.entry-form textarea { resize: vertical; }
+.entry-form legend { font-weight: 650; padding: 0; margin-block: 0.7rem; }
 .field-optional { color: var(--muted); font-size: 0.85rem; font-weight: normal; }
 .form-feedback { margin: 0.6rem 0 0; }
 .form-feedback:empty { display: none; }
 .form-feedback.error { color: var(--danger); }
+.sync-summary { overflow-wrap: anywhere; }
 .markdown { overflow-wrap: anywhere; overflow-x: auto; }
 .markdown pre { background: var(--tint); padding: 0.75rem; overflow: auto; }
 .markdown blockquote, .quote { border-left: 3px solid var(--accent); margin: 0.75rem 0; padding-left: 0.8rem; }

@@ -110,6 +110,11 @@ async def web_new_item(request: Request) -> HTMLResponse:
     })
 
 
+@router.get("/sync", response_class=HTMLResponse)
+async def web_sync(request: Request) -> HTMLResponse:
+    return _render(request, "sync.html", {})
+
+
 @router.get("/items/{item_id}", response_class=HTMLResponse)
 async def web_item(item_id: str, request: Request, session: Database) -> HTMLResponse:
     try:

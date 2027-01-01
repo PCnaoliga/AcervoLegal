@@ -60,7 +60,7 @@ nix-shell --run '.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --por
 Abra [Swagger (`/docs`)](http://127.0.0.1:8000/docs). A API não tem autenticação
 própria ainda; mantenha-a acessível apenas localmente.
 
-## Interface web local (v2.2)
+## Interface web local (v2.3)
 
 No mesmo servidor, abra [o catálogo (`/ui`)](http://127.0.0.1:8000/ui).
 A interface usa Jinja2 e HTMX servido localmente (2.0.11, licença 0BSD). Não
@@ -77,9 +77,16 @@ precisa de Node, CDN nem etapa de build.
   cadastrar um item sem arquivo ou usar o formulário separado de upload para
   o Drive. Após salvar, a interface abre o detalhe do item. Uma duplicata no
   upload não cria outro item e mantém os campos preenchidos.
+- No detalhe, use **Iniciar resenha (.md)** para criar o arquivo quando
+  ainda não houver resenha vinculada. Edite-o no Obsidian ou Neovim. O
+  formulário **Adicionar citação** grava no catálogo e atualiza a lista
+  sem recarregar a página.
+- No [painel de sincronização (`/ui/sync`)](http://127.0.0.1:8000/ui/sync),
+  execute o sync do Drive ou do Markdown separadamente e acompanhe o resumo.
+  O sync do Drive percorre as pastas de todas as categorias.
 
-Anexar arquivos a itens existentes, iniciar ou editar resenhas e acionar a
-sincronização não fazem parte desta interface.
+Anexar arquivos a itens existentes e editar Markdown pela web continuam
+fora do escopo.
 Não exponha a interface ou a API fora de `127.0.0.1`: ambas são locais e
 não têm autenticação própria.
 
@@ -118,6 +125,9 @@ citações de seções livres da resenha.
 
 ## Resenhas locais
 
+Veja [Contratos](docs/CONTRATOS.md) para os campos do frontmatter e o
+rascunho da integração com o LinkFlow, que ainda não foi implementada.
+
 Os caminhos das resenhas são relativos a `REVIEWS_REPO_PATH` (`./resenhas` por
 padrão). Você pode editar o corpo e o frontmatter diretamente e executar
 `POST /sync/reviews` para atualizar o índice. Se mover uma nota dentro dessa
@@ -147,3 +157,14 @@ de credenciais reais:
 docker compose exec -T postgres createdb -U acervolegal acervolegal_test
 ACERVO_TEST_DATABASE_URL=postgresql+asyncpg://acervolegal:acervolegal@127.0.0.1:5433/acervolegal_test .venv/bin/pytest
 ```
+
+Com a base local atualizada e o banco de testes disponível, rode todas as
+verificações juntas:
+
+```bash
+ACERVO_TEST_DATABASE_URL=postgresql+asyncpg://acervolegal:acervolegal@127.0.0.1:5433/acervolegal_test ./scripts/check.sh
+```
+
+No NixOS, execute esse comando dentro do `nix-shell`. O script verifica o
+esquema local via Alembic, executa pytest no banco de testes e valida o diff
+do Git. A suíte não usa o Google Drive real.
